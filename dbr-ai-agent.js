@@ -1,4 +1,4 @@
-/* 클로닝 캠페인 설문 (4인 2x2 버전) - JS v5 */
+/* 캠페인 설문 - 외부 JS (모바일 터치 선택 안정화 버전) */
 (function () {
   'use strict';
 
@@ -73,7 +73,7 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden) start(); });
 
     var suppressClick = false;
-    function bindDrag(target, p, len) {
+    function bindDrag(target, p, len, onTap) {
       var s = null;
       target.addEventListener('pointerdown', function (e) {
         if (reduce || (e.button && e.button > 0)) return;
@@ -90,11 +90,20 @@
         }
         if (s.moved) { p.tgt = clamp(s.th + dx / len, -0.8, 0.8); if (e.cancelable) e.preventDefault(); }
       });
-      function end() {
-        if (s && s.moved) {
+      function end(e) {
+        if (!s) return;
+        if (s.moved) {
           p.drag = false; target.classList.remove('grab');
           suppressClick = true; setTimeout(function () { suppressClick = false; }, 300);
           buzz(6);
+        } else if (typeof onTap === 'function') {
+          var dx = e && typeof e.clientX === 'number' ? Math.abs(e.clientX - s.x) : 0;
+          var dy = e && typeof e.clientY === 'number' ? Math.abs(e.clientY - s.y) : 0;
+          if (dx <= 10 && dy <= 10) {
+            suppressClick = true;
+            setTimeout(function () { suppressClick = false; }, 250);
+            onTap();
+          }
         }
         s = null;
       }
@@ -105,16 +114,10 @@
       }, true);
     }
 
-    /* ================= Q1: 사원증 선택 (4개 카드) ================= */
+    /* ================= Q1: 사원증 선택 ================= */
     var cardsWrap = $('hbr-q1');
     var cards = all('#hbr-q1 .card');
     var cardPend = [];
-    cards.forEach(function (c, i) {
-      var p = addPend(c.querySelector('.hang'), { amp: 0.018 });
-      cardPend[i] = p;
-      bindDrag(c, p, 190);
-    });
-    start();
 
     function burst(host) {
       if (reduce) return;
@@ -133,34 +136,50 @@
       }
     }
 
-    var steps = all('#hbr-steps li');
-    function setSteps(stage) {
-      steps[0].className = stage >= 1 ? 'ok' : 'on';
-      steps[1].className = stage >= 2 ? 'ok' : (stage === 1 ? 'on' : '');
-      steps[2].className = stage >= 2 ? 'on' : '';
+    function pickCard(card) {
+      if (!card) return;
+      var inp = card.querySelector('input[type="radio"]');
+      if (inp) inp.checked = true;
+      var idx = cards.indexOf(card);
+      cards.forEach(function (x, i) {
+        x.classList.remove('on');
+        if (i !== idx && cardPend[i]) cardPend[i].w += (i % 2 === 0 ? -1 : 1) * 0.03;
+      });
+      void card.offsetWidth;
+      card.classList.add('on');
+      if (cardsWrap) cardsWrap.classList.add('has-pick');
+      if (cardPend[idx]) cardPend[idx].w += (Math.random() < 0.5 ? -1 : 1) * 0.1;
+      var h = $('hbr-q1msg');
+      if (h) {
+        h.classList.remove('err');
+        h.innerHTML = '<b>' + (card.getAttribute('data-name') || '') + '</b>, 영입 후보로 확정!';
+      }
+      var go = $('hbr-go');
+      if (go) {
+        go.classList.add('ready');
+        go.textContent = '설문 이어가기';
+      }
+      var badge = card.querySelector('.badge');
+      if (badge) burst(badge);
+      buzz([12, 30, 12]);
+      progress();
     }
+
+    cards.forEach(function (c, i) {
+      var p = addPend(c.querySelector('.hang'), { amp: 0.018 });
+      cardPend[i] = p;
+      bindDrag(c, p, 190, function () { pickCard(c); });
+      c.addEventListener('click', function (e) {
+        if (suppressClick) return;
+        e.preventDefault();
+        pickCard(c);
+      });
+    });
+    start();
 
     all('#hbr-q1 input').forEach(function (inp) {
       inp.addEventListener('change', function () {
-        var card = inp.closest('.card');
-        var idx = cards.indexOf(card);
-        cards.forEach(function (x, i) {
-          x.classList.remove('on');
-          if (i !== idx) cardPend[i].w += (i % 2 === 0 ? -1 : 1) * 0.03;
-        });
-        void card.offsetWidth;
-        card.classList.add('on');
-        cardsWrap.classList.add('has-pick');
-        cardPend[idx].w += (Math.random() < 0.5 ? -1 : 1) * 0.1;
-        var h = $('hbr-q1msg');
-        h.classList.remove('err');
-        h.innerHTML = '<b>' + (card.getAttribute('data-name') || '') + '</b>, 영입 후보로 확정!';
-        var go = $('hbr-go');
-        go.classList.add('ready');
-        go.textContent = '설문 이어가기';
-        burst(card.querySelector('.badge'));
-        buzz([12, 30, 12]);
-        progress();
+        if (inp.checked) pickCard(inp.closest('.card'));
       });
     });
 
@@ -192,6 +211,12 @@
     });
 
     /* ================= 진행률 ================= */
+    var steps = all('#hbr-steps li');
+    function setSteps(stage) {
+      steps[0].className = stage >= 1 ? 'ok' : 'on';
+      steps[1].className = stage >= 2 ? 'ok' : (stage === 1 ? 'on' : '');
+      steps[2].className = stage >= 2 ? 'on' : '';
+    }
     function answered(q) {
       var el = root.querySelector('input[name="' + q + '"]:checked');
       if (q === 'q4' && el && oth.checked && !$('hbr-q4etc').value.trim()) return false;
